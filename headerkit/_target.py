@@ -15,6 +15,10 @@ Auto-detection uses the most direct signal per platform:
 On pre-3.13 Linux, a musl libc sniff corrects ``linux-gnu`` to
 ``linux-musl`` when the running Python is linked against musl.
 
+On Android, ``HOST_GNU_TYPE`` may omit the API level required by LLVM.
+When it reports an unversioned Android target, the installed ``clang``
+driver is queried for its complete target triple.
+
 For cross-compilation, set ``--target``, ``HEADERKIT_TARGET``, or
 ``[tool.headerkit] target`` explicitly.
 """
@@ -24,6 +28,8 @@ from __future__ import annotations
 import os
 import platform as platform_mod
 import re
+import shutil
+import subprocess
 import sys
 import sysconfig
 from dataclasses import dataclass
@@ -284,6 +290,27 @@ def _is_musl_linux() -> bool:
         return False  # os.confstr not available
 
 
+def _detect_clang_target() -> str | None:
+    """Return the target triple reported by the ``clang`` driver, if available."""
+    clang = shutil.which("clang")
+    if clang is None:
+        return None
+    try:
+        result = subprocess.run(
+            [clang, "-print-target-triple"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    triple = result.stdout.strip()
+    return triple if triple and "\n" not in triple else None
+
+
 def detect_process_triple() -> str:
     """Detect the target triple for the current Python process.
 
@@ -310,6 +337,10 @@ def detect_process_triple() -> str:
     host_gnu: str | None = sysconfig.get_config_var("HOST_GNU_TYPE")
     if host_gnu:
         triple = host_gnu.strip().lower()
+        if triple.endswith("-android"):
+            clang_triple = _detect_clang_target()
+            if clang_triple is not None and re.fullmatch(r".*-android\d+", clang_triple):
+                return clang_triple.lower()
         # Pre-3.13 CPython may report linux-gnu on musl systems
         # (CPython issue #87278, fixed in 3.13 via #95855).
         # Correct using a runtime libc sniff.

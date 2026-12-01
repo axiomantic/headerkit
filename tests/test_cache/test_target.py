@@ -52,6 +52,36 @@ class TestDetectProcessTriple:
             result = detect_process_triple()
             assert result == "aarch64-apple-darwin"
 
+    def test_android_unversioned_host_uses_clang_target(self) -> None:
+        with (
+            patch(
+                "headerkit._target.sysconfig.get_config_var",
+                return_value="aarch64-unknown-linux-android",
+            ),
+            patch("headerkit._target.shutil.which", return_value="/usr/bin/clang"),
+            patch(
+                "headerkit._target.subprocess.run",
+                return_value=type(
+                    "CompletedProcess",
+                    (),
+                    {"returncode": 0, "stdout": "aarch64-unknown-linux-android24\n"},
+                )(),
+            ),
+        ):
+            result = detect_process_triple()
+            assert result == "aarch64-unknown-linux-android24"
+
+    def test_android_unversioned_host_falls_back_without_clang(self) -> None:
+        with (
+            patch(
+                "headerkit._target.sysconfig.get_config_var",
+                return_value="aarch64-unknown-linux-android",
+            ),
+            patch("headerkit._target.shutil.which", return_value=None),
+        ):
+            result = detect_process_triple()
+            assert result == "aarch64-unknown-linux-android"
+
     def test_host_gnu_type_freebsd_with_version(self) -> None:
         with patch(
             "headerkit._target.sysconfig.get_config_var",
